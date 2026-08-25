@@ -24,6 +24,11 @@ So the extension never touches the player's DOM. On a `/video/<svtId>` page it:
 Because the whole track is translated ahead of playback, there is no per-line
 latency — the usual failure mode of scrape-the-DOM-and-translate extensions.
 
+Translation order follows the playhead: the batch scheduler re-reads
+`video.currentTime` before every batch and translates forward from there,
+wrapping around to fill in anything left behind. Opening a programme and
+seeking straight to the middle therefore translates the middle first.
+
 ## Sentence merging
 
 Swedish subtitles wrap at ~35 characters, so a single sentence is routinely split

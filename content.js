@@ -85,16 +85,24 @@
     return groups;
   }
 
-  // Translated in order and in small batches so playback can start against a
-  // partially translated track: the overlay renders whatever is ready.
-  async function translateGroups(groups, onProgress) {
-    for (let i = 0; i < groups.length; i += BATCH) {
-      const slice = groups.slice(i, i + BATCH);
-      const out = await backend.translate(slice.map((g) => g.text));
-      slice.forEach((group, k) => {
-        group.en = out[k] || '';
+  // Translated in small batches, always starting from wherever the playhead is
+  // now. The playhead is re-read before every batch, so seeking re-prioritises
+  // within one batch instead of making the viewer wait out the part they
+  // skipped. Groups already done are skipped, so the whole track still gets
+  // covered once the current position is served.
+  async function translateGroups(groups, video, onProgress) {
+    const pending = new Set(groups.map((_, i) => i));
+
+    while (pending.size) {
+      const start = window.SvtVtt.indexAtOrAfter(groups, video.currentTime);
+      const batch = window.SvtVtt.nextBatch(groups, pending, start, BATCH);
+
+      const out = await backend.translate(batch.map((i) => groups[i].text));
+      batch.forEach((index, k) => {
+        groups[index].en = out[k] || '';
+        pending.delete(index);
       });
-      onProgress(Math.min(i + BATCH, groups.length), groups.length);
+      onProgress(groups.length - pending.size, groups.length);
     }
   }
 
@@ -167,7 +175,7 @@
         await backend.prepare((loaded) =>
           state.overlay.setStatus(`Downloading ${Math.round(loaded * 100)}%`)
         );
-        await translateGroups(groups, (done, total) => {
+        await translateGroups(groups, video, (done, total) => {
           if (done < total) state.overlay.setStatus(`Translating ${done}/${total}`);
         });
         state.overlay.setStatus('');

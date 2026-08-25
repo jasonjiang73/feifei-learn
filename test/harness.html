@@ -185,6 +185,23 @@ const checks = [
   ['findAt returns nothing in a gap',
     SvtVtt.findAt(groups, 15, 0) === -1,
     'silence between cues renders nothing'],
+  ['translation starts at the playhead, not the beginning',
+    SvtVtt.nextBatch(groups, new Set(groups.map((_, i) => i)), SvtVtt.indexAtOrAfter(groups, 30), 3)[0]
+      === SvtVtt.indexAtOrAfter(groups, 30),
+    'seeking to 30s translates that cue first'],
+  ['translation wraps to cover the whole track',
+    (() => {
+      const pending = new Set(groups.map((_, i) => i));
+      const seen = new Set();
+      let guard = 0;
+      while (pending.size && guard++ < 50) {
+        const batch = SvtVtt.nextBatch(groups, pending, SvtVtt.indexAtOrAfter(groups, 30), 3);
+        if (!batch.length) return false;
+        batch.forEach((i) => { pending.delete(i); seen.add(i); });
+      }
+      return seen.size === groups.length;
+    })(),
+    'nothing is left untranslated behind the playhead'],
 ];
 
 document.getElementById('assertions').innerHTML = checks
@@ -251,15 +268,27 @@ async function describeEngine() {
   }
 }
 
-let availability = 'stub';
-describeEngine().then((value) => { availability = value; });
+// The button stays disabled until availability is known. Otherwise an early
+// click reads the not-yet-resolved default and silently takes the stub path,
+// which looks exactly like a translation that came back untranslated.
+let availability = null;
+translateBtn.disabled = true;
+const ready = describeEngine().then((value) => {
+  availability = value;
+  translateBtn.disabled = false;
+  translateBtn.textContent = value === 'downloadable' ? 'Download model + translate' : 'Translate';
+  return value;
+});
 
 translateBtn.onclick = async () => {
   translateBtn.disabled = true;
   try {
+    await ready;
     if (availability === 'stub' || availability === 'unavailable') {
-      groups.forEach((g) => { g.en = `[stub] ${g.text}`; });
-      engine.textContent += ' — filled with stub text';
+      // Deliberately not the Swedish text: a stub must never be mistakable
+      // for output of the translator.
+      groups.forEach((g) => { g.en = '(no translator on this page)'; });
+      engine.textContent += ' — nothing translated';
     } else {
       engine.textContent = 'preparing…';
       const translator = await Translator.create({

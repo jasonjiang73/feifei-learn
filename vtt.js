@@ -102,5 +102,26 @@
     return best;
   }
 
-  window.SvtVtt = { parse, group, findAt };
+  // First group that has not finished by `time` — the translation front line.
+  function indexAtOrAfter(groups, time) {
+    for (let i = 0; i < groups.length; i++) if (groups[i].end > time) return i;
+    return 0;
+  }
+
+  // Pick the next indices to translate: forward from the playhead, then wrap
+  // around for whatever is still missing behind it. Translating strictly
+  // front-to-back would leave a viewer who seeks into the middle of a
+  // programme waiting on the half they already skipped.
+  function nextBatch(groups, pending, start, size) {
+    const batch = [];
+    for (let i = start; i < groups.length && batch.length < size; i++) {
+      if (pending.has(i)) batch.push(i);
+    }
+    for (let i = 0; i < start && batch.length < size; i++) {
+      if (pending.has(i)) batch.push(i);
+    }
+    return batch;
+  }
+
+  window.SvtVtt = { parse, group, findAt, indexAtOrAfter, nextBatch };
 })();
