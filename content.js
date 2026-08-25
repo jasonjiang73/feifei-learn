@@ -40,7 +40,17 @@
   // Step-by-step tracing, so a failure says which stage it stopped at rather
   // than just showing no subtitles. Content script logs land in the page's
   // own console.
-  const DEBUG = true;
+  // Off by default: a published build has no business writing to every user's
+  // console. Enable for a session from an svtplay.se page with
+  //   localStorage.learnSvDebug = '1'
+  // then reload. Real failures still go through console.warn/error regardless.
+  const DEBUG = (() => {
+    try {
+      return localStorage.getItem('learnSvDebug') === '1';
+    } catch (err) {
+      return false;
+    }
+  })();
   // Read from the manifest so it cannot drift from the build actually loaded.
   const VERSION = chrome.runtime?.getManifest?.().version || '?';
   function log(...args) {

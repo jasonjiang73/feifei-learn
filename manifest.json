@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "FeiFei Learn— SVT Play Swedish & English Subtitles",
-  "version": "0.2.5",
+  "name": "FeiFei Learn — SVT Play Swedish & English Subtitles",
+  "version": "1.0.0",
   "description": "Bilingual Swedish and English subtitles on SVT Play, translated on your device. Learn Swedish while you watch. No account needed.",
   "minimum_chrome_version": "138",
   "icons": {
@@ -12,12 +12,6 @@
   },
   "permissions": [
     "storage"
-  ],
-  "host_permissions": [
-    "https://www.svtplay.se/*",
-    "https://svtplay.se/*",
-    "https://api.svt.se/*",
-    "https://*.akamaized.net/*"
   ],
   "background": {
     "service_worker": "background.js"
