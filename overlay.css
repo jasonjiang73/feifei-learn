@@ -6,21 +6,44 @@
   position: absolute;
   inset: 0;
   z-index: 2147483000;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
   pointer-events: none; /* never steal clicks from the player */
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.3;
 }
 
+/* Absolutely positioned so dragging can move it: left is the centre of the
+   block, bottom is its distance from the bottom of the player, both in
+   percentages so the position survives resizing and fullscreen. */
 .svt-lse-cues {
-  max-width: 86%;
-  /* Sit above the player's control bar and its own subtitle line. */
-  margin-bottom: 9%;
+  position: absolute;
+  left: 50%;
+  bottom: 15%; /* JS overrides via applyPosition(); this is the pre-script fallback */
+  transform: translateX(-50%);
+  /* Hug the text rather than spanning the full width: this element is the
+     drag target, and a full-width strip would swallow clicks meant for the
+     video underneath. */
+  width: max-content;
+  /* Narrow enough that a full-width line still clears the pill in the
+     bottom-right corner. */
+  max-width: 78%;
   text-align: center;
   text-wrap: balance;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+/* Faint affordance so it is discoverable without being noise during playback. */
+.svt-lse-cues:hover {
+  outline: 1px dashed rgba(255, 255, 255, 0.4);
+  outline-offset: 7px;
+  border-radius: 3px;
+}
+
+.svt-lse-root.svt-lse-dragging .svt-lse-cues {
+  cursor: grabbing;
+  outline-style: solid;
 }
 
 .svt-lse-sv,
@@ -52,8 +75,12 @@
 
 .svt-lse-pill {
   position: absolute;
-  top: 12px;
   right: 12px;
+  /* Bottom-right, but clear of the player's control bar, which owns the actual
+     corner. The percentage tracks tall players, the 56px floor keeps it off the
+     controls in a small window, and the +8px stops it resting exactly on the
+     bar's top edge. */
+  bottom: calc(max(56px, 12%) + 8px);
   pointer-events: auto;
   border: 0;
   border-radius: 999px;
@@ -63,11 +90,13 @@
   font: 500 12px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   letter-spacing: 0.02em;
   cursor: pointer;
-  opacity: 0.35;
+  opacity: 0.5;
   transition: opacity 0.15s ease;
 }
 
-.svt-lse-root:hover .svt-lse-pill,
+/* The old rule hung :hover off .svt-lse-root, which never matches: the root is
+   pointer-events:none and so is never a hit target. */
+.svt-lse-pill:hover,
 .svt-lse-pill:focus-visible {
   opacity: 1;
 }

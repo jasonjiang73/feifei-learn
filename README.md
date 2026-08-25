@@ -66,6 +66,14 @@ Click the pill in the top-right of the player to cycle:
 
 The choice is remembered across programmes.
 
+**Drag the subtitles** to move them anywhere in the player; double-click them to
+snap back to the default. The position is stored as a percentage of the player
+box, so it holds through resizing and fullscreen, and is remembered across
+programmes.
+
+The pill sits in the bottom-right, raised clear of the player's control bar,
+which owns the actual corner.
+
 Turn off SVT's own subtitles in the player, otherwise the Swedish line appears twice.
 
 ## Files

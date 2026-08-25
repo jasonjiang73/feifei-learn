@@ -61,6 +61,12 @@
     <button id="play">Play</button>
     <input type="range" id="scrub" min="0" max="45" step="0.05" value="0">
     <button id="translate">Translate</button>
+    <button id="reset">Reset position</button>
+  </div>
+  <div class="note">
+    Drag the subtitles to move them; double-click them to snap back. The position is stored as a
+    percentage of the player, so it survives resizing. The pill sits bottom-right, above where a
+    player's control bar would be.
   </div>
 
   <div class="panel">
@@ -212,7 +218,26 @@ document.getElementById('assertions').innerHTML = checks
 // ------------------------------------------------------------------- overlay
 
 const player = document.getElementById('player');
-const overlay = SvtOverlay.create(player);
+
+// The extension persists mode and position through chrome.storage; the harness
+// uses localStorage so the same round-trip can be exercised here.
+const STORE = 'svt-lse-harness';
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch (err) { saved = {}; }
+const persist = () => localStorage.setItem(STORE, JSON.stringify(saved));
+
+const overlay = SvtOverlay.create(player, {
+  mode: saved.mode,
+  position: saved.position,
+  onModeChange: (mode) => { saved.mode = mode; persist(); },
+  onPositionChange: (position) => { saved.position = position; persist(); },
+});
+
+document.getElementById('reset').onclick = () => {
+  overlay.setPosition(SvtOverlay.DEFAULT_POSITION);
+  saved.position = overlay.position;
+  persist();
+};
 
 let time = 0;
 let playing = false;

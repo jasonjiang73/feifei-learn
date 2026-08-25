@@ -149,7 +149,7 @@
     const [groups, video, stored] = await Promise.all([
       loadGroups(svtId),
       waitForVideo(),
-      chrome.storage.local.get('mode').catch(() => ({})),
+      chrome.storage.local.get(['mode', 'position']).catch(() => ({})),
     ]);
     if (state.svtId !== svtId) return; // navigated away while loading
 
@@ -157,7 +157,9 @@
     state.video = video;
     state.overlay = window.SvtOverlay.create(video.parentElement || document.body, {
       mode: stored.mode,
+      position: stored.position,
       onModeChange: (mode) => chrome.storage.local.set({ mode }).catch(() => {}),
+      onPositionChange: (position) => chrome.storage.local.set({ position }).catch(() => {}),
     });
     startLoop();
 
