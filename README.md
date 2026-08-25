@@ -1,4 +1,4 @@
-# learn-sv-plugin
+# FeiFei Learn— SVT Play Swedish & English Subtitles
 
 Chrome extension that puts bilingual **Swedish + English** subtitles on SVT Play,
 translated **entirely on-device** with Chrome's built-in Translator API.
