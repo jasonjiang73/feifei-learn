@@ -120,6 +120,9 @@ function makeEnvironment({ pathname = '/video/abc123/rapport/idag', storage = {}
       },
     },
     runtime: {
+      // Present for as long as the extension context is alive; content.js
+      // reads it to notice when it has been orphaned by a reload.
+      id: 'test-extension-id',
       getManifest: () => ({ version: 'test' }),
       sendMessage: async () => ({ ok: false, error: 'worker backend not used in this test' }),
     },
@@ -359,6 +362,39 @@ test('re-attaches after the player container is replaced', async () => {
 
   assert.strictEqual(env.created.length, 2, 'the overlay is mounted again');
   assert.strictEqual(env.created[1].host.className, 'real-player');
+});
+
+test('retires quietly when the extension is reloaded under it', async () => {
+  const env = makeEnvironment();
+  const errors = [];
+  const originalError = console.error;
+  console.error = (...args) => errors.push(args);
+
+  try {
+    loadContentScript();
+    for (let i = 0; i < 10; i++) await settle();
+    env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'player') });
+    for (let i = 0; i < 20; i++) await settle();
+
+    const overlay = env.created[0];
+    const framesBefore = env.rafCallbacks.length;
+
+    // Reloading the extension drops chrome.runtime.id in the orphaned script.
+    delete global.chrome.runtime.id;
+    env.runFrame();
+    for (let i = 0; i < 5; i++) await settle();
+
+    assert.strictEqual(errors.length, 0, 'an orphan must not file console.error against the new build');
+    assert.ok(
+      overlay.statuses.includes('Reload the page'),
+      `the viewer should be told, saw ${JSON.stringify(overlay.statuses)}`
+    );
+
+    env.runFrame();
+    assert.strictEqual(env.rafCallbacks.length, framesBefore, 'the animation loop stopped rescheduling');
+  } finally {
+    console.error = originalError;
+  }
 });
 
 // ---------------------------------------------------------------------- run

@@ -62,6 +62,36 @@
     }
   }
 
+  // Reloading the extension orphans the content scripts already running in open
+  // tabs: the DOM and timers survive, but every chrome.* call throws
+  // "Extension context invalidated". chrome.runtime.id goes undefined at the
+  // same moment, which is the cheapest way to notice.
+  function contextAlive() {
+    try {
+      return Boolean(chrome.runtime?.id);
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function isContextInvalidated(err) {
+    return !contextAlive() || /Extension context invalidated/i.test(err?.message || '');
+  }
+
+  // An orphan should stop quietly. Reporting through console.error would file
+  // it on the extension's Errors page, where it reads as a fault in the build
+  // that was just loaded rather than a leftover from the previous one.
+  let retired = false;
+  function retire() {
+    if (retired) return;
+    retired = true;
+    if (state.rafId) cancelAnimationFrame(state.rafId);
+    if (urlTimer) clearInterval(urlTimer);
+    // Pure DOM, so this still works with the extension context gone.
+    state.overlay?.setStatus('Reload the page');
+    log('extension was reloaded; this script is retiring');
+  }
+
   // ---------------------------------------------------------------- translator
 
   const backend = {
@@ -167,6 +197,7 @@
   // node inside their subtree, so nothing tells us. Without this the overlay
   // was gone for good, because state.overlay stayed set and attachOverlay
   // refused to run again. A reload was the only way back.
+  let urlTimer = null;
   let reattaching = false;
   function ensureAttached() {
     if (!state.overlay || reattaching) return;
@@ -185,6 +216,8 @@
   function startLoop() {
     if (state.rafId) return;
     const tick = () => {
+      if (retired) return;
+      if (!contextAlive()) return retire();
       ensureAttached();
       const { video, groups, overlay } = state;
       if (video && groups && overlay) {
@@ -299,6 +332,7 @@
         setStatus('');
         log('translation complete');
       } catch (err) {
+        if (isContextInvalidated(err)) return retire();
         setStatus('Failed');
         console.error('[learn-sv]', err);
       }
@@ -356,7 +390,7 @@
   // an instant response to back/forward, but it does not fire for pushState.
   // Watching the URL is the one signal that catches every case.
   let lastHref = location.href;
-  setInterval(() => {
+  urlTimer = setInterval(() => {
     if (location.href === lastHref) return;
     lastHref = location.href;
     log('url changed to', location.href);
