@@ -85,6 +85,17 @@ Turn off SVT's own subtitles in the player, otherwise the Swedish line appears t
 | `background.js` | fallback translator host, if the API is not exposed to content scripts |
 | `overlay.css` | overlay styling |
 
+## Tests
+
+```
+node test/content.test.js          # fetch/translate/attach lifecycle, headless
+open test/harness.html             # overlay rendering, grouping, dragging
+```
+
+`test/content.test.js` runs `content.js` under node against a stubbed browser.
+It covers the case that is easy to regress: translation must not wait for a
+`<video>` element, because SVT Play does not create one until playback starts.
+
 ## Picking a test programme
 
 Not every programme is a clean test case: live broadcasts have no complete

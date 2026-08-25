@@ -5,6 +5,11 @@
 // of scraping the player's DOM one cue at a time, we pull the whole track up
 // front, translate it with Chrome's on-device Translator, and drive our own
 // overlay off video.currentTime. No playback latency, no player coupling.
+//
+// Fetching and translating deliberately do not wait for the <video> element.
+// SVT Play shows a poster until playback starts and only then creates the
+// player, so gating translation on the element meant nothing was translated
+// until the viewer interacted with the page.
 'use strict';
 
 (() => {
@@ -20,6 +25,11 @@
     overlay: null,
     rafId: null,
     cursor: 0,
+    settings: {},
+    // Buffered until the overlay exists, which may be long after translation
+    // has started, or never if playback is never begun.
+    status: '',
+    pendingAction: null,
   };
 
   // ---------------------------------------------------------------- translator
@@ -86,15 +96,14 @@
   }
 
   // Translated in small batches, always starting from wherever the playhead is
-  // now. The playhead is re-read before every batch, so seeking re-prioritises
-  // within one batch instead of making the viewer wait out the part they
-  // skipped. Groups already done are skipped, so the whole track still gets
-  // covered once the current position is served.
-  async function translateGroups(groups, video, onProgress) {
+  // now. playheadAt is a function rather than a video element because
+  // translation starts before there is a player to read: until one exists it
+  // reports 0, which is the right place to start anyway.
+  async function translateGroups(groups, playheadAt, onProgress) {
     const pending = new Set(groups.map((_, i) => i));
 
     while (pending.size) {
-      const start = window.SvtVtt.indexAtOrAfter(groups, video.currentTime);
+      const start = window.SvtVtt.indexAtOrAfter(groups, playheadAt());
       const batch = window.SvtVtt.nextBatch(groups, pending, start, BATCH);
 
       const out = await backend.translate(batch.map((i) => groups[i].text));
@@ -104,6 +113,18 @@
       });
       onProgress(groups.length - pending.size, groups.length);
     }
+  }
+
+  // -------------------------------------------------------------------- status
+
+  function setStatus(text) {
+    state.status = text || '';
+    state.overlay?.setStatus(state.status);
+  }
+
+  function setPendingAction(action) {
+    state.pendingAction = action;
+    if (state.overlay) state.overlay.pendingAction = action;
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -126,16 +147,25 @@
     if (state.rafId) cancelAnimationFrame(state.rafId);
     state.overlay?.destroy();
     Object.assign(state, {
-      svtId: null, groups: null, video: null, overlay: null, rafId: null, cursor: 0,
+      svtId: null, groups: null, video: null, overlay: null, rafId: null,
+      cursor: 0, status: '', pendingAction: null,
     });
   }
 
   function waitForVideo() {
     return new Promise((resolve) => {
-      const existing = document.querySelector('video');
-      if (existing) return resolve(existing);
-      const observer = new MutationObserver(() => {
+      const found = () => {
         const video = document.querySelector('video');
+        // A element left over from a previous programme may still be around
+        // but detached; only an attached one can host the overlay.
+        return video && video.isConnected ? video : null;
+      };
+
+      const existing = found();
+      if (existing) return resolve(existing);
+
+      const observer = new MutationObserver(() => {
+        const video = found();
         if (video) {
           observer.disconnect();
           resolve(video);
@@ -145,54 +175,82 @@
     });
   }
 
-  async function run(svtId) {
-    const [groups, video, stored] = await Promise.all([
-      loadGroups(svtId),
-      waitForVideo(),
-      chrome.storage.local.get(['mode', 'position']).catch(() => ({})),
-    ]);
-    if (state.svtId !== svtId) return; // navigated away while loading
+  // Attaches the overlay as soon as a player exists, without holding up the
+  // fetch and translate work that does not need one.
+  async function attachOverlay(svtId) {
+    const video = await waitForVideo();
+    if (state.svtId !== svtId || state.overlay) return;
 
-    state.groups = groups;
     state.video = video;
     state.overlay = window.SvtOverlay.create(video.parentElement || document.body, {
-      mode: stored.mode,
-      position: stored.position,
-      onModeChange: (mode) => chrome.storage.local.set({ mode }).catch(() => {}),
-      onPositionChange: (position) => chrome.storage.local.set({ position }).catch(() => {}),
+      mode: state.settings.mode,
+      position: state.settings.position,
+      onModeChange: (mode) => {
+        state.settings.mode = mode;
+        chrome.storage.local.set({ mode }).catch(() => {});
+      },
+      onPositionChange: (position) => {
+        state.settings.position = position;
+        chrome.storage.local.set({ position }).catch(() => {});
+      },
     });
-    startLoop();
 
+    // Replay whatever happened while there was nowhere to show it.
+    if (state.status) state.overlay.setStatus(state.status);
+    if (state.pendingAction) state.overlay.pendingAction = state.pendingAction;
+    startLoop();
+  }
+
+  async function translateAll(svtId, groups) {
     const availability = await backend.availability();
+    if (state.svtId !== svtId) return;
+
     if (availability === 'unsupported' || availability === 'unavailable') {
-      state.overlay.setStatus('sv to en unavailable');
+      setStatus('sv to en unavailable');
       return;
     }
 
     const translate = async () => {
       try {
-        state.overlay.setStatus('Preparing');
+        setStatus('Preparing');
         // First run downloads the language pack, which Chrome gates behind a
         // user gesture; that is why 'downloadable' waits for a click below.
-        await backend.prepare((loaded) =>
-          state.overlay.setStatus(`Downloading ${Math.round(loaded * 100)}%`)
+        await backend.prepare((loaded) => setStatus(`Downloading ${Math.round(loaded * 100)}%`));
+        await translateGroups(
+          groups,
+          () => state.video?.currentTime || 0,
+          (done, total) => {
+            if (done < total) setStatus(`Translating ${done}/${total}`);
+          }
         );
-        await translateGroups(groups, video, (done, total) => {
-          if (done < total) state.overlay.setStatus(`Translating ${done}/${total}`);
-        });
-        state.overlay.setStatus('');
+        setStatus('');
       } catch (err) {
-        state.overlay.setStatus('Failed');
+        setStatus('Failed');
         console.error('[learn-sv]', err);
       }
     };
 
     if (availability === 'downloadable') {
-      state.overlay.setStatus('Click to enable EN');
-      state.overlay.pendingAction = translate;
+      setStatus('Click to enable EN');
+      setPendingAction(translate);
     } else {
-      translate();
+      await translate();
     }
+  }
+
+  async function run(svtId) {
+    // Settings are read first so the overlay can be built with the remembered
+    // mode and position the moment a player appears.
+    state.settings = (await chrome.storage.local.get(['mode', 'position']).catch(() => ({}))) || {};
+    if (state.svtId !== svtId) return;
+
+    attachOverlay(svtId).catch((err) => console.warn('[learn-sv]', err));
+
+    const groups = await loadGroups(svtId);
+    if (state.svtId !== svtId) return;
+    state.groups = groups;
+
+    await translateAll(svtId, groups);
   }
 
   function sync() {
@@ -206,7 +264,8 @@
     state.svtId = svtId;
     run(svtId).catch((err) => {
       console.warn('[learn-sv]', err.message);
-      state.overlay?.setStatus(err.message);
+      // Buffered, so it still surfaces if the player appears later.
+      setStatus(err.message);
     });
   }
 
