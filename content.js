@@ -17,6 +17,9 @@
   const VIDEO_API = 'https://api.svt.se/video/';
   const PAIR = { sourceLanguage: 'sv', targetLanguage: 'en' };
   const BATCH = 8;
+  // Cheap enough to run forever: sync() is a regex over location.pathname and
+  // returns immediately unless the programme actually changed.
+  const URL_POLL_MS = 400;
 
   const state = {
     svtId: null,
@@ -301,16 +304,29 @@
     });
   }
 
-  // SVT Play is a SPA: history navigation swaps the programme without a reload.
-  for (const method of ['pushState', 'replaceState']) {
-    const original = history[method];
-    history[method] = function (...args) {
-      const result = original.apply(this, args);
-      queueMicrotask(sync);
-      return result;
-    };
-  }
-  window.addEventListener('popstate', sync);
+  // SVT Play is a SPA: picking a programme swaps the URL without a reload.
+  //
+  // Patching history.pushState from here does NOT work. A content script runs
+  // in an isolated world, so the assignment only shadows the method for our own
+  // realm; the page's own calls resolve to the original in its realm and we
+  // never hear about them. That left the overlay appearing only after a manual
+  // reload, which is a real page load and so runs the initial sync() below.
+  //
+  // popstate is a DOM event and does cross worlds, so it is worth keeping for
+  // an instant response to back/forward, but it does not fire for pushState.
+  // Watching the URL is the one signal that catches every case.
+  let lastHref = location.href;
+  setInterval(() => {
+    if (location.href === lastHref) return;
+    lastHref = location.href;
+    log('url changed to', location.href);
+    sync();
+  }, URL_POLL_MS);
+
+  window.addEventListener('popstate', () => {
+    lastHref = location.href;
+    sync();
+  });
 
   // Keep the overlay inside whatever element is actually fullscreen.
   document.addEventListener('fullscreenchange', () => {

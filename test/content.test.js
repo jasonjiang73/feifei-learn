@@ -42,10 +42,22 @@ function makeEnvironment({ pathname = '/video/abc123/rapport/idag', storage = {}
     stored,
     writes,
     rafCallbacks: [],
+    intervals: [],
 
     addVideo(element) {
       videoElement = element;
       observers.forEach((observer) => observer.callback());
+    },
+
+    // Stand in for the SPA swapping the URL without a page load.
+    setLocation(nextPathname) {
+      global.location.pathname = nextPathname;
+      global.location.href = `https://www.svtplay.se${nextPathname}`;
+    },
+
+    // Run the URL poller by hand instead of waiting on a real timer.
+    tick() {
+      env.intervals.forEach((fn) => fn());
     },
   };
 
@@ -53,7 +65,7 @@ function makeEnvironment({ pathname = '/video/abc123/rapport/idag', storage = {}
     addEventListener() {},
   };
 
-  global.location = { pathname };
+  global.location = { pathname, href: `https://www.svtplay.se${pathname}` };
   global.history = { pushState() {}, replaceState() {} };
 
   global.document = {
@@ -79,6 +91,9 @@ function makeEnvironment({ pathname = '/video/abc123/rapport/idag', storage = {}
     return env.rafCallbacks.length;
   };
   global.cancelAnimationFrame = () => {};
+
+  global.setInterval = (fn) => { env.intervals.push(fn); return env.intervals.length; };
+  global.clearInterval = () => {};
 
   global.chrome = {
     storage: {
@@ -256,6 +271,41 @@ test('ignores a detached video left over from a previous programme', async () =>
   env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'player') });
   for (let i = 0; i < 20; i++) await settle();
   assert.strictEqual(env.created.length, 1, 'the attached one does');
+});
+
+test('follows an in-page navigation to another programme', async () => {
+  const env = makeEnvironment();
+  loadContentScript();
+  for (let i = 0; i < 10; i++) await settle();
+
+  env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'player') });
+  for (let i = 0; i < 20; i++) await settle();
+  assert.strictEqual(env.created.length, 1, 'first programme attaches');
+
+  // The page swaps the URL itself. history.pushState cannot be intercepted
+  // from an isolated world, so only the URL poller catches this.
+  env.setLocation('/video/def456/annat/program');
+  env.tick();
+  for (let i = 0; i < 20; i++) await settle();
+
+  assert.ok(env.created[0].destroyed, 'the previous overlay is torn down');
+  assert.strictEqual(env.created.length, 2, 'the new programme gets its own overlay');
+});
+
+test('ignores a URL change within the same programme', async () => {
+  const env = makeEnvironment();
+  loadContentScript();
+  for (let i = 0; i < 10; i++) await settle();
+  env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'player') });
+  for (let i = 0; i < 20; i++) await settle();
+
+  // Same svtId, different query/slug: must not tear down and re-attach.
+  env.setLocation('/video/abc123/rapport/idag?position=42');
+  env.tick();
+  for (let i = 0; i < 10; i++) await settle();
+
+  assert.strictEqual(env.created.length, 1, 'no churn for a cosmetic URL change');
+  assert.ok(!env.created[0].destroyed, 'the existing overlay survives');
 });
 
 // ---------------------------------------------------------------------- run
