@@ -77,6 +77,19 @@ Turn off SVT's own subtitles in the player, otherwise the Swedish line appears t
 | `background.js` | fallback translator host, if the API is not exposed to content scripts |
 | `overlay.css` | overlay styling |
 
+## Picking a test programme
+
+Not every programme is a clean test case: live broadcasts have no complete
+subtitle file, some titles carry no Swedish track, and rights windows expire.
+Check before blaming the extension:
+
+```
+./test/check-programme.py https://www.svtplay.se/video/<id>/<slug>
+```
+
+It prints the subtitle tracks, geo and DRM flags, and the rights window, and
+says whether the programme is usable.
+
 ## Known limitations
 
 - Programmes without a Swedish subtitle track are skipped (the pill reports it).
