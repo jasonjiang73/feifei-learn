@@ -119,7 +119,10 @@ function makeEnvironment({ pathname = '/video/abc123/rapport/idag', storage = {}
         set: async (patch) => { Object.assign(stored, patch); writes.push(patch); },
       },
     },
-    runtime: { sendMessage: async () => ({ ok: false, error: 'worker backend not used in this test' }) },
+    runtime: {
+      getManifest: () => ({ version: 'test' }),
+      sendMessage: async () => ({ ok: false, error: 'worker backend not used in this test' }),
+    },
   };
 
   // Two cues that merge into one sentence, plus a standalone one.

@@ -41,8 +41,10 @@
   // than just showing no subtitles. Content script logs land in the page's
   // own console.
   const DEBUG = true;
+  // Read from the manifest so it cannot drift from the build actually loaded.
+  const VERSION = chrome.runtime?.getManifest?.().version || '?';
   function log(...args) {
-    if (DEBUG) console.log('[learn-sv]', ...args);
+    if (DEBUG) console.log(`[learn-sv ${VERSION}]`, ...args);
   }
 
   // Describing a node must never be able to break the caller: this runs inside
@@ -374,6 +376,6 @@
     if (host && !host.contains(state.overlay.root)) host.append(state.overlay.root);
   });
 
-  log('content script loaded on', location.href);
+  log('loaded on', location.href);
   sync();
 })();

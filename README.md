@@ -85,6 +85,19 @@ Turn off SVT's own subtitles in the player, otherwise the Swedish line appears t
 | `background.js` | fallback translator host, if the API is not exposed to content scripts |
 | `overlay.css` | overlay styling |
 
+## Reloading a build
+
+Chrome does not reload unpacked extensions on its own. Bump the version first
+so the card in `chrome://extensions` shows which build is loaded, and so the
+console prefix identifies it at runtime:
+
+```
+./tools/bump-version.py           # patch bump; also accepts minor / major
+```
+
+Then reload the extension from `chrome://extensions` and reload the page.
+Every log line is prefixed `[learn-sv <version>]`.
+
 ## Tests
 
 ```
