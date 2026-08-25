@@ -14,6 +14,18 @@ const assert = require('assert');
 
 const ROOT = path.join(__dirname, '..');
 
+// Stand-in for a DOM element, complete enough for the diagnostics in
+// content.js to describe it without throwing.
+function makeElement(tagName, className) {
+  return {
+    tagName,
+    className,
+    getBoundingClientRect: () => ({ width: 960, height: 540 }),
+    contains: () => true,
+    append() {},
+  };
+}
+
 // --------------------------------------------------------------- environment
 
 function makeEnvironment({ pathname = '/video/abc123/rapport/idag', storage = {} } = {}) {
@@ -169,7 +181,7 @@ test('translates without a video element ever appearing', async () => {
   // The real evidence: the translator was driven to completion. Reach it
   // through the overlay that appears afterwards.
   // currentTime lands inside the first cue, which spans 1s to 5s.
-  env.addVideo({ currentTime: 2, isConnected: true, parentElement: { tagName: 'DIV' } });
+  env.addVideo({ currentTime: 2, isConnected: true, parentElement: makeElement('DIV', 'video-container') });
   for (let i = 0; i < 20; i++) await settle();
 
   assert.strictEqual(env.created.length, 1, 'overlay attaches once the player shows up');
@@ -193,7 +205,7 @@ test('buffers status until the overlay exists', async () => {
 
   assert.strictEqual(env.created.length, 0);
 
-  env.addVideo({ currentTime: 0, isConnected: true, parentElement: {} });
+  env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'player') });
   for (let i = 0; i < 20; i++) await settle();
 
   const overlay = env.created[0];
@@ -208,7 +220,7 @@ test('restores the remembered mode and position for a new programme', async () =
   loadContentScript();
   for (let i = 0; i < 10; i++) await settle();
 
-  env.addVideo({ currentTime: 0, isConnected: true, parentElement: {} });
+  env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'player') });
   for (let i = 0; i < 20; i++) await settle();
 
   const { options } = env.created[0];
@@ -220,7 +232,7 @@ test('writes mode and position changes back to storage', async () => {
   const env = makeEnvironment();
   loadContentScript();
   for (let i = 0; i < 10; i++) await settle();
-  env.addVideo({ currentTime: 0, isConnected: true, parentElement: {} });
+  env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'player') });
   for (let i = 0; i < 20; i++) await settle();
 
   const { options } = env.created[0];
@@ -237,11 +249,11 @@ test('ignores a detached video left over from a previous programme', async () =>
   loadContentScript();
   for (let i = 0; i < 10; i++) await settle();
 
-  env.addVideo({ currentTime: 0, isConnected: false, parentElement: {} });
+  env.addVideo({ currentTime: 0, isConnected: false, parentElement: makeElement('DIV', 'player') });
   for (let i = 0; i < 10; i++) await settle();
   assert.strictEqual(env.created.length, 0, 'a detached player must not host the overlay');
 
-  env.addVideo({ currentTime: 0, isConnected: true, parentElement: {} });
+  env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'player') });
   for (let i = 0; i < 20; i++) await settle();
   assert.strictEqual(env.created.length, 1, 'the attached one does');
 });

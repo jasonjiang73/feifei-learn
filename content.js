@@ -32,6 +32,29 @@
     pendingAction: null,
   };
 
+  // Step-by-step tracing, so a failure says which stage it stopped at rather
+  // than just showing no subtitles. Content script logs land in the page's
+  // own console.
+  const DEBUG = true;
+  function log(...args) {
+    if (DEBUG) console.log('[learn-sv]', ...args);
+  }
+
+  // Describing a node must never be able to break the caller: this runs inside
+  // attachOverlay, whose rejection is swallowed, so a throw here would silently
+  // cost us the overlay.
+  function describe(node) {
+    try {
+      if (!node) return 'document.body (no parentElement)';
+      const box = node.getBoundingClientRect?.();
+      const size = box ? ` ${Math.round(box.width)}x${Math.round(box.height)}` : '';
+      const cls = node.className ? `.${String(node.className).trim().split(/\s+/).join('.')}` : '';
+      return `<${String(node.tagName || '?').toLowerCase()}>${cls}${size}`;
+    } catch (err) {
+      return `<unprintable: ${err.message}>`;
+    }
+  }
+
   // ---------------------------------------------------------------- translator
 
   const backend = {
@@ -82,6 +105,7 @@
     const meta = await metaRes.json();
 
     const refs = meta.subtitleReferences || [];
+    log('api ok, subtitleReferences:', JSON.stringify(refs));
     const ref =
       refs.find((r) => r.format === 'webvtt' && r.language === 'sv') ||
       refs.find((r) => r.format === 'webvtt');
@@ -90,7 +114,9 @@
     const vttRes = await fetch(ref.url);
     if (!vttRes.ok) throw new Error(`subtitle file returned ${vttRes.status}`);
 
-    const groups = window.SvtVtt.group(window.SvtVtt.parse(await vttRes.text()));
+    const cues = window.SvtVtt.parse(await vttRes.text());
+    const groups = window.SvtVtt.group(cues);
+    log(`parsed ${cues.length} cues into ${groups.length} groups`);
     if (!groups.length) throw new Error('subtitle file was empty');
     return groups;
   }
@@ -178,8 +204,11 @@
   // Attaches the overlay as soon as a player exists, without holding up the
   // fetch and translate work that does not need one.
   async function attachOverlay(svtId) {
+    log('waiting for a <video> element');
     const video = await waitForVideo();
     if (state.svtId !== svtId || state.overlay) return;
+
+    log('player found; mounting overlay into', describe(video.parentElement));
 
     state.video = video;
     state.overlay = window.SvtOverlay.create(video.parentElement || document.body, {
@@ -203,6 +232,7 @@
 
   async function translateAll(svtId, groups) {
     const availability = await backend.availability();
+    log(`translator backend=${backend.kind} availability=${availability}`);
     if (state.svtId !== svtId) return;
 
     if (availability === 'unsupported' || availability === 'unavailable') {
@@ -224,6 +254,7 @@
           }
         );
         setStatus('');
+        log('translation complete');
       } catch (err) {
         setStatus('Failed');
         console.error('[learn-sv]', err);
@@ -256,6 +287,7 @@
   function sync() {
     const match = location.pathname.match(VIDEO_ID);
     const svtId = match ? match[1] : null;
+    log('path', location.pathname, '-> svtId', svtId);
     if (svtId === state.svtId) return;
 
     teardown();
@@ -288,5 +320,6 @@
     if (host && !host.contains(state.overlay.root)) host.append(state.overlay.root);
   });
 
+  log('content script loaded on', location.href);
   sync();
 })();
