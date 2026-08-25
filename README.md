@@ -91,14 +91,24 @@ Turn off SVT's own subtitles in the player, otherwise the Swedish line appears t
 it and re-run:
 
 ```
-./tools/import-icon.py                      # writes icon{16,32,48,128}.png
-./tools/import-icon.py --preview /tmp/zoom  # also magnify each size to check
+node tools/import-icon.js                      # writes icon{16,32,48,128}.png
+node tools/import-icon.js --preview /tmp/zoom  # also magnify each size to check
 ```
 
 Resizing goes through `sips`, the only rasteriser on a stock macOS. The preview
 mode decodes the results back and magnifies them with nearest neighbour: a 16px
 icon cannot be judged at 16px, and a smooth upscale would hide the mush it is
 meant to reveal.
+
+## Building a package
+
+```
+node tools/build.js            # writes dist/feifei-<version>.zip
+```
+
+Packages from an explicit allow-list, so a stray file cannot drift into a
+release, and refuses to build if the manifest references anything the package
+would not contain.
 
 ## Reloading a build
 
@@ -107,7 +117,7 @@ so the card in `chrome://extensions` shows which build is loaded, and so the
 console prefix identifies it at runtime:
 
 ```
-./tools/bump-version.py           # patch bump; also accepts minor / major
+node tools/bump-version.js           # patch bump; also accepts minor / major
 ```
 
 Then reload the extension from `chrome://extensions` and reload the page.
@@ -131,7 +141,7 @@ subtitle file, some titles carry no Swedish track, and rights windows expire.
 Check before blaming the extension:
 
 ```
-./test/check-programme.py https://www.svtplay.se/video/<id>/<slug>
+node test/check-programme.js https://www.svtplay.se/video/<id>/<slug>
 ```
 
 It prints the subtitle tracks, geo and DRM flags, and the rights window, and
