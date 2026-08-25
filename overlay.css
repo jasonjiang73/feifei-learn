@@ -22,6 +22,12 @@
   /* Hug the text rather than spanning the full width: this element is the
      drag target, and a full-width strip would swallow clicks meant for the
      video underneath. */
+  /* A column, so the two languages always stack. They used to be inline-block,
+     which let a short Swedish line and its short translation share a row and
+     only wrap once they were long enough to overflow. */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   width: max-content;
   /* Narrow enough that a full-width line still clears the pill in the
      bottom-right corner. */
@@ -48,7 +54,9 @@
 
 .svt-lse-sv,
 .svt-lse-en {
-  display: inline-block;
+  /* Flex items, so each is its own row; align-items:center above keeps the
+     background hugging the text instead of spanning the whole block. */
+  max-width: 100%;
   padding: 0.1em 0.42em;
   border-radius: 0.18em;
   background: rgba(0, 0, 0, 0.62);
