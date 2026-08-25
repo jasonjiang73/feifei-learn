@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "SVT Play \u2014 Learn Swedish with Subs",
+  "version": "0.1.0",
+  "description": "Bilingual Swedish/English subtitles for SVT Play, translated on-device with Chrome's built-in Translator API. No API key, no server.",
+  "minimum_chrome_version": "138",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.svtplay.se/*",
+    "https://svtplay.se/*",
+    "https://api.svt.se/*",
+    "https://*.akamaized.net/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.svtplay.se/*",
+        "https://svtplay.se/*"
+      ],
+      "js": [
+        "vtt.js",
+        "content.js"
+      ],
+      "css": [
+        "overlay.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

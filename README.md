@@ -1,2 +1,83 @@
 # learn-sv-plugin
-chrome plugin to learn sv with subs
+
+Chrome extension that puts bilingual **Swedish + English** subtitles on SVT Play,
+translated **entirely on-device** with Chrome's built-in Translator API.
+No API key, no server, no subtitle data leaves the machine.
+
+## How it works
+
+SVT publishes each programme's subtitle track as a plain WebVTT file, listed by
+its public video endpoint and served CORS-open from Akamai:
+
+```
+https://api.svt.se/video/<svtId>  →  subtitleReferences[0].url  →  …/text-auto.vtt
+```
+
+So the extension never touches the player's DOM. On a `/video/<svtId>` page it:
+
+1. fetches the whole VTT track up front (~40 KB, ~300 cues for a 25-min show),
+2. merges cues that continue the same sentence (see below),
+3. translates every group with `Translator` (`sv` → `en`), in order and in
+   batches of 8, so playback can start against a partly translated track,
+4. renders its own overlay driven by `video.currentTime`.
+
+Because the whole track is translated ahead of playback, there is no per-line
+latency — the usual failure mode of scrape-the-DOM-and-translate extensions.
+
+## Sentence merging
+
+Swedish subtitles wrap at ~35 characters, so a single sentence is routinely split
+across two or three cues. Translating cue-by-cue yields fragments, so
+`vtt.js` merges a cue into the previous group unless it starts a new sentence.
+Merging stops at a time overlap (simultaneous speakers, positioned separately in
+SDH tracks), a leading `-` (SDH speaker change), a gap over 2.5 s, 220
+characters, or 14 seconds of span.
+
+Measured on real `Rapport` tracks: 291 cues collapse to ~186 groups (1.56x), 83%
+of them complete sentences, no line held longer than 14 s. The 14 s cap is
+tuned — see the comment in `vtt.js` for the trade-off curve.
+
+## Install
+
+Requires **Chrome 138+** on desktop.
+
+1. `chrome://extensions` → enable **Developer mode**
+2. **Load unpacked** → select this folder
+3. Open any programme on svtplay.se
+
+The first run downloads the sv→en language pack. Chrome requires a user gesture
+for that, so the pill in the player's top-right will read **"Click to enable EN"**
+— click it once. After that it is automatic.
+
+## Controls
+
+Click the pill in the top-right of the player to cycle:
+
+| Mode | Shows |
+|---|---|
+| `SV + EN` | Swedish above, English below (default) |
+| `EN` | English only |
+| `OFF` | overlay hidden |
+
+The choice is remembered across programmes.
+
+Turn off SVT's own subtitles in the player, otherwise the Swedish line appears twice.
+
+## Files
+
+| File | Role |
+|---|---|
+| `vtt.js` | WebVTT parser + sentence grouping (pure, no DOM) |
+| `content.js` | fetch → translate → overlay, SPA navigation handling |
+| `background.js` | fallback translator host, if the API is not exposed to content scripts |
+| `overlay.css` | overlay styling |
+
+## Known limitations
+
+- Programmes without a Swedish subtitle track are skipped (the pill reports it).
+- Most SVT content is geo-restricted to Sweden; that is unrelated to this extension.
+- Translation quality is Chrome's on-device NMT model — good for news and
+  documentary speech, weaker on slang and dialect.
+- `background.js` exists because it is not guaranteed that the built-in AI globals
+  are exposed to content scripts. `content.js` uses them directly when present and
+  falls back to the service worker otherwise.
