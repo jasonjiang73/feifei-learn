@@ -34,7 +34,7 @@ function makeEnvironment({ pathname = '/video/abc123/rapport/idag', storage = {}
   const stored = { ...storage };
   const writes = [];
 
-  let videoElement = null;
+  let videos = [];
 
   const env = {
     observers,
@@ -44,9 +44,25 @@ function makeEnvironment({ pathname = '/video/abc123/rapport/idag', storage = {}
     rafCallbacks: [],
     intervals: [],
 
+    // Defaults to an on-screen player; pass a zero box to model the hidden
+    // <video> SVT has in the page before playback starts.
     addVideo(element) {
-      videoElement = element;
+      const video = { getBoundingClientRect: () => ({ width: 960, height: 540 }), ...element };
+      videos.push(video);
       observers.forEach((observer) => observer.callback());
+      return video;
+    },
+
+    // SVT swapping the poster container for the real player: the old node and
+    // the overlay inside it leave the document, and a new player appears.
+    replacePlayer() {
+      videos.forEach((video) => { video.isConnected = false; });
+      created.forEach((overlay) => { overlay.root.isConnected = false; });
+      return env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'real-player') });
+    },
+
+    runFrame() {
+      env.rafCallbacks[env.rafCallbacks.length - 1]?.();
     },
 
     // Stand in for the SPA swapping the URL without a page load.
@@ -70,7 +86,8 @@ function makeEnvironment({ pathname = '/video/abc123/rapport/idag', storage = {}
 
   global.document = {
     documentElement: {},
-    querySelector: (selector) => (selector === 'video' ? videoElement : null),
+    querySelector: (selector) => (selector === 'video' ? videos[0] || null : null),
+    querySelectorAll: (selector) => (selector === 'video' ? videos : []),
     addEventListener() {},
   };
 
@@ -150,7 +167,7 @@ function makeEnvironment({ pathname = '/video/abc123/rapport/idag', storage = {}
       const instance = {
         host,
         options,
-        root: {},
+        root: { isConnected: true },
         statuses: [],
         rendered: [],
         pendingAction: null,
@@ -306,6 +323,39 @@ test('ignores a URL change within the same programme', async () => {
 
   assert.strictEqual(env.created.length, 1, 'no churn for a cosmetic URL change');
   assert.ok(!env.created[0].destroyed, 'the existing overlay survives');
+});
+
+test('waits for a player that is actually on screen', async () => {
+  const env = makeEnvironment();
+  loadContentScript();
+  for (let i = 0; i < 10; i++) await settle();
+
+  // The pre-playback <video> has no box; mounting into its container would put
+  // the overlay somewhere that is about to be thrown away.
+  env.addVideo({ currentTime: 0, isConnected: true, getBoundingClientRect: () => ({ width: 0, height: 0 }), parentElement: makeElement('DIV', 'poster') });
+  for (let i = 0; i < 10; i++) await settle();
+  assert.strictEqual(env.created.length, 0, 'a zero-size player is not the one we want');
+
+  env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'real-player') });
+  for (let i = 0; i < 20; i++) await settle();
+  assert.strictEqual(env.created.length, 1, 'the on-screen player is');
+  assert.strictEqual(env.created[0].host.className, 'real-player');
+});
+
+test('re-attaches after the player container is replaced', async () => {
+  const env = makeEnvironment();
+  loadContentScript();
+  for (let i = 0; i < 10; i++) await settle();
+  env.addVideo({ currentTime: 0, isConnected: true, parentElement: makeElement('DIV', 'first') });
+  for (let i = 0; i < 20; i++) await settle();
+  assert.strictEqual(env.created.length, 1);
+
+  env.replacePlayer();
+  env.runFrame(); // the animation loop notices the overlay left the document
+  for (let i = 0; i < 20; i++) await settle();
+
+  assert.strictEqual(env.created.length, 2, 'the overlay is mounted again');
+  assert.strictEqual(env.created[1].host.className, 'real-player');
 });
 
 // ---------------------------------------------------------------------- run

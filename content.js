@@ -20,6 +20,8 @@
   // Cheap enough to run forever: sync() is a regex over location.pathname and
   // returns immediately unless the programme actually changed.
   const URL_POLL_MS = 400;
+  // Watching for the player to appear or become visible.
+  const PLAYER_POLL_MS = 300;
 
   const state = {
     svtId: null,
@@ -158,9 +160,30 @@
 
   // ---------------------------------------------------------------- lifecycle
 
+  // SVT replaces the poster container with the real player when playback
+  // starts, which silently lifts the overlay out of the document: it is our
+  // node inside their subtree, so nothing tells us. Without this the overlay
+  // was gone for good, because state.overlay stayed set and attachOverlay
+  // refused to run again. A reload was the only way back.
+  let reattaching = false;
+  function ensureAttached() {
+    if (!state.overlay || reattaching) return;
+    if (state.overlay.root?.isConnected && state.video?.isConnected) return;
+
+    reattaching = true;
+    log('overlay left the document; re-attaching');
+    state.overlay.destroy();
+    state.overlay = null;
+    state.video = null;
+    attachOverlay(state.svtId)
+      .catch((err) => log('re-attach failed:', err.message))
+      .finally(() => { reattaching = false; });
+  }
+
   function startLoop() {
     if (state.rafId) return;
     const tick = () => {
+      ensureAttached();
       const { video, groups, overlay } = state;
       if (video && groups && overlay) {
         const index = window.SvtVtt.findAt(groups, video.currentTime, state.cursor);
@@ -181,26 +204,41 @@
     });
   }
 
+  // The player we want is one that is actually on screen. SVT Play has a
+  // <video> in the page before playback begins, and latching onto that one
+  // means mounting into a container that is torn down and replaced the moment
+  // real playback starts, taking the overlay with it.
+  function visiblePlayer() {
+    for (const video of document.querySelectorAll('video')) {
+      if (!video.isConnected) continue;
+      const box = video.getBoundingClientRect?.();
+      if (box && box.width > 0 && box.height > 0) return video;
+    }
+    return null;
+  }
+
   function waitForVideo() {
     return new Promise((resolve) => {
-      const found = () => {
-        const video = document.querySelector('video');
-        // A element left over from a previous programme may still be around
-        // but detached; only an attached one can host the overlay.
-        return video && video.isConnected ? video : null;
-      };
-
-      const existing = found();
+      const existing = visiblePlayer();
       if (existing) return resolve(existing);
 
-      const observer = new MutationObserver(() => {
-        const video = found();
-        if (video) {
-          observer.disconnect();
-          resolve(video);
-        }
-      });
+      let observer = null;
+      let timer = null;
+
+      const settle = (video) => {
+        if (!video) return false;
+        observer?.disconnect();
+        if (timer) clearInterval(timer);
+        resolve(video);
+        return true;
+      };
+
+      observer = new MutationObserver(() => settle(visiblePlayer()));
       observer.observe(document.documentElement, { childList: true, subtree: true });
+
+      // A player that is inserted hidden and later revealed changes size, not
+      // child nodes, so the observer alone can miss it.
+      timer = setInterval(() => settle(visiblePlayer()), PLAYER_POLL_MS);
     });
   }
 
