@@ -85,6 +85,21 @@ Turn off SVT's own subtitles in the player, otherwise the Swedish line appears t
 | `background.js` | fallback translator host, if the API is not exposed to content scripts |
 | `overlay.css` | overlay styling |
 
+## Icons
+
+`icons/cat-icon-sweden-512.png` is the master. To change the artwork, replace
+it and re-run:
+
+```
+./tools/import-icon.py                      # writes icon{16,32,48,128}.png
+./tools/import-icon.py --preview /tmp/zoom  # also magnify each size to check
+```
+
+Resizing goes through `sips`, the only rasteriser on a stock macOS. The preview
+mode decodes the results back and magnifies them with nearest neighbour: a 16px
+icon cannot be judged at 16px, and a smooth upscale would hide the mush it is
+meant to reveal.
+
 ## Reloading a build
 
 Chrome does not reload unpacked extensions on its own. Bump the version first
