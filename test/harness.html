@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>learn-sv-plugin harness</title>
+<link rel="stylesheet" href="../overlay.css">
+<style>
+  body {
+    margin: 0; padding: 24px; background: #14161a; color: #d6dae0;
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; display: grid; gap: 20px; }
+  h1 { font-size: 17px; font-weight: 600; margin: 0; }
+  h1 span { color: #7d8590; font-weight: 400; }
+
+  /* Stand-in for the SVT player container. The overlay is mounted into this
+     element exactly as it is mounted into video.parentElement on the site. */
+  #player {
+    aspect-ratio: 16 / 9;
+    background:
+      radial-gradient(120% 90% at 30% 20%, #4a5568 0%, #1f2430 55%, #11141a 100%);
+    border-radius: 8px; overflow: hidden;
+  }
+  /* Fake control bar, to check the overlay clears it. */
+  #player .bar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 12%;
+    background: linear-gradient(transparent, rgba(0,0,0,.75));
+    display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    color: #fff; font-size: 12px; box-sizing: border-box;
+  }
+  #player .bar .track { flex: 1; height: 3px; background: rgba(255,255,255,.3); border-radius: 2px; }
+  #player .bar .track i { display: block; height: 100%; background: #fff; border-radius: 2px; }
+
+  .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  button {
+    background: #262b33; color: #d6dae0; border: 1px solid #363c46;
+    border-radius: 6px; padding: 7px 13px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  button:hover { background: #2f353f; }
+  button[disabled] { opacity: .45; cursor: default; }
+  input[type=range] { flex: 1; min-width: 220px; accent-color: #6ea8fe; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+  .panel { background: #1b1f26; border: 1px solid #272d36; border-radius: 8px; padding: 14px 16px; }
+  .panel h2 { font-size: 13px; margin: 0 0 10px; color: #9aa4b1; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; }
+  li { display: flex; gap: 9px; align-items: baseline; }
+  .ok::before  { content: "PASS"; color: #4ec97e; font-size: 11px; font-weight: 700; letter-spacing: .05em; }
+  .bad::before { content: "FAIL"; color: #f2777a; font-size: 11px; font-weight: 700; letter-spacing: .05em; }
+  .note { color: #7d8590; font-size: 12.5px; }
+  #engine { color: #e5c07b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>learn-sv-plugin harness <span>— drives the real vtt.js and overlay.js against a synthetic track</span></h1>
+
+  <div id="player"><div class="bar"><span id="clock">0:00</span><span class="track"><i id="fill"></i></span></div></div>
+
+  <div class="controls">
+    <button id="play">Play</button>
+    <input type="range" id="scrub" min="0" max="45" step="0.05" value="0">
+    <button id="translate">Translate</button>
+  </div>
+
+  <div class="panel">
+    <h2>Translator</h2>
+    <div id="engine">checking…</div>
+    <div class="note" style="margin-top:6px">
+      If the built-in API is unavailable here, translation falls back to a visible stub so the
+      layout and timing can still be checked. The pill in the player cycles SV+EN &rarr; EN &rarr; OFF.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Grouping assertions</h2>
+    <ul id="assertions"></ul>
+  </div>
+</div>
+
+<script src="../vtt.js"></script>
+<script src="../overlay.js"></script>
+<script>
+'use strict';
+
+// Synthetic Swedish track written for this harness. It deliberately contains
+// every case the grouper has to get right: a sentence split across cues, a
+// sentence that must not absorb the next one, an SDH speaker dash, a pair of
+// time-overlapping cues, a long unpunctuated run that should merge, and a
+// longer one that must be cut by the 14s span cap.
+const FIXTURE = `WEBVTT
+
+1
+00:00:01.000 --> 00:00:03.500 align:left position:22%
+Det har varit en mycket lang dag
+
+2
+00:00:03.600 --> 00:00:06.000
+och kvallen kanns annu langre.
+
+3
+00:00:07.000 --> 00:00:09.000
+Vi ses i morgon.
+
+4
+00:00:10.000 --> 00:00:14.000
+- Hej, hur mar du?
+
+5
+00:00:10.200 --> 00:00:13.000 position:70%
+Tack, bara bra.
+
+6
+00:00:16.000 --> 00:00:18.000
+Han sa att han skulle komma hit
+
+7
+00:00:18.100 --> 00:00:20.000
+men han kom aldrig
+
+8
+00:00:20.100 --> 00:00:22.000
+och ingen vet riktigt varfor
+
+9
+00:00:22.100 --> 00:00:24.000
+eftersom telefonen var avstangd
+
+10
+00:00:24.100 --> 00:00:26.000
+hela kvallen och natten.
+
+11
+00:00:28.000 --> 00:00:31.000
+Efter motet gick vi ut
+
+12
+00:00:31.100 --> 00:00:34.000
+och det borjade regna kraftigt
+
+13
+00:00:34.100 --> 00:00:37.000
+sa vi sprang mot stationen
+
+14
+00:00:37.100 --> 00:00:40.000
+men taget hade redan gatt
+
+15
+00:00:40.100 --> 00:00:43.000
+och nasta gick forst en timme senare
+`;
+
+const cues = SvtVtt.parse(FIXTURE);
+const groups = SvtVtt.group(cues);
+
+// ---------------------------------------------------------------- assertions
+
+const checks = [
+  ['parses every cue', cues.length === 15, `${cues.length} cues`],
+  ['merges a sentence split across two cues',
+    groups[0].text.includes('lang dag') && groups[0].text.includes('kvallen'),
+    `group 0 spans ${groups[0].start}s to ${groups[0].end}s`],
+  ['does not merge past a full stop',
+    groups[1] && groups[1].text.startsWith('Vi ses'),
+    `group 1 is "${groups[1] ? groups[1].text : '-'}"`],
+  ['starts a new group on an SDH speaker dash',
+    groups.some((g) => g.text.startsWith('-')),
+    'dash cue kept separate'],
+  ['keeps time-overlapping cues apart',
+    groups.filter((g) => g.start >= 10 && g.start < 14).length === 2,
+    'the two simultaneous speakers stay in separate groups'],
+  ['merges a long unpunctuated run',
+    groups.some((g) => g.text.includes('komma hit') && g.text.includes('natten')),
+    'five cues folded into one sentence'],
+  ['cuts a run that would exceed the 14s span cap',
+    Math.max(...groups.map((g) => g.end - g.start)) <= 14,
+    `longest group is ${Math.max(...groups.map((g) => g.end - g.start)).toFixed(1)}s`],
+  ['findAt prefers the later-starting cue on overlap',
+    SvtVtt.findAt(groups, 11, 0) === groups.findIndex((g) => g.start === 10.2),
+    'at t=11 the second speaker wins'],
+  ['findAt falls back when the later cue ends',
+    SvtVtt.findAt(groups, 13.5, 0) === groups.findIndex((g) => g.start === 10),
+    'at t=13.5 the first speaker is shown again'],
+  ['findAt returns nothing in a gap',
+    SvtVtt.findAt(groups, 15, 0) === -1,
+    'silence between cues renders nothing'],
+];
+
+document.getElementById('assertions').innerHTML = checks
+  .map(([name, pass, detail]) =>
+    `<li class="${pass ? 'ok' : 'bad'}"><span>${name} <span class="note">— ${detail}</span></span></li>`)
+  .join('');
+
+// ------------------------------------------------------------------- overlay
+
+const player = document.getElementById('player');
+const overlay = SvtOverlay.create(player);
+
+let time = 0;
+let playing = false;
+let cursor = 0;
+let last = performance.now();
+
+const scrub = document.getElementById('scrub');
+const clock = document.getElementById('clock');
+const fill = document.getElementById('fill');
+const playBtn = document.getElementById('play');
+
+function frame(now) {
+  const dt = (now - last) / 1000;
+  last = now;
+  if (playing) {
+    time = time + dt > 45 ? 0 : time + dt;
+    scrub.value = time;
+  }
+  const index = SvtVtt.findAt(groups, time, cursor);
+  if (index >= 0) cursor = index;
+  overlay.render(index >= 0 ? groups[index] : null);
+
+  clock.textContent = `0:${String(Math.floor(time)).padStart(2, '0')}`;
+  fill.style.width = `${(time / 45) * 100}%`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+playBtn.onclick = () => {
+  playing = !playing;
+  playBtn.textContent = playing ? 'Pause' : 'Play';
+};
+scrub.oninput = () => { time = Number(scrub.value); };
+
+// ---------------------------------------------------------------- translator
+
+const engine = document.getElementById('engine');
+const translateBtn = document.getElementById('translate');
+const PAIR = { sourceLanguage: 'sv', targetLanguage: 'en' };
+
+async function describeEngine() {
+  if (typeof Translator === 'undefined') {
+    engine.textContent = 'Translator API not exposed on this page — using stub translations.';
+    return 'stub';
+  }
+  try {
+    const availability = await Translator.availability(PAIR);
+    engine.textContent = `Translator.availability(sv to en) = ${availability}`;
+    return availability;
+  } catch (err) {
+    engine.textContent = `Translator.availability threw ${err.name}: ${err.message}`;
+    return 'stub';
+  }
+}
+
+let availability = 'stub';
+describeEngine().then((value) => { availability = value; });
+
+translateBtn.onclick = async () => {
+  translateBtn.disabled = true;
+  try {
+    if (availability === 'stub' || availability === 'unavailable') {
+      groups.forEach((g) => { g.en = `[stub] ${g.text}`; });
+      engine.textContent += ' — filled with stub text';
+    } else {
+      engine.textContent = 'preparing…';
+      const translator = await Translator.create({
+        ...PAIR,
+        monitor(m) {
+          m.addEventListener('downloadprogress', (e) => {
+            engine.textContent = `downloading language pack ${Math.round(e.loaded * 100)}%`;
+          });
+        },
+      });
+      for (let i = 0; i < groups.length; i++) {
+        groups[i].en = await translator.translate(groups[i].text);
+        engine.textContent = `translated ${i + 1}/${groups.length}`;
+      }
+      engine.textContent = `translated ${groups.length}/${groups.length} with the built-in model`;
+    }
+  } catch (err) {
+    engine.textContent = `failed: ${err.name}: ${err.message}`;
+  } finally {
+    translateBtn.disabled = false;
+  }
+};
+</script>
+</body>
+</html>

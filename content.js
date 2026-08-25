@@ -11,21 +11,15 @@
   const VIDEO_ID = /\/video\/([A-Za-z0-9_-]+)/;
   const VIDEO_API = 'https://api.svt.se/video/';
   const PAIR = { sourceLanguage: 'sv', targetLanguage: 'en' };
-  const MODES = ['both', 'en', 'off'];
-  const MODE_LABELS = { both: 'SV + EN', en: 'EN', off: 'OFF' };
   const BATCH = 8;
 
   const state = {
     svtId: null,
     groups: null,
     video: null,
-    ui: null,
+    overlay: null,
     rafId: null,
     cursor: 0,
-    rendered: { index: -1, en: null, mode: null },
-    mode: 'both',
-    status: '',
-    onEnable: null,
   };
 
   // ---------------------------------------------------------------- translator
@@ -58,14 +52,14 @@
 
     async translate(texts) {
       if (this.kind === 'local') {
-        return Promise.all(texts.map((t) => this.translator.translate(t)));
+        return Promise.all(texts.map((text) => this.translator.translate(text)));
       }
       return unwrap(await chrome.runtime.sendMessage({ type: 'translate', texts })).texts;
     },
   };
 
   function unwrap(response) {
-    if (!response) throw new Error('extension was reloaded — refresh the page');
+    if (!response) throw new Error('extension was reloaded, refresh the page');
     if (!response.ok) throw new Error(response.error);
     return response;
   }
@@ -81,7 +75,7 @@
     const ref =
       refs.find((r) => r.format === 'webvtt' && r.language === 'sv') ||
       refs.find((r) => r.format === 'webvtt');
-    if (!ref) throw new Error('no Swedish subtitle track for this programme');
+    if (!ref) throw new Error('no Swedish subtitles');
 
     const vttRes = await fetch(ref.url);
     if (!vttRes.ok) throw new Error(`subtitle file returned ${vttRes.status}`);
@@ -92,7 +86,7 @@
   }
 
   // Translated in order and in small batches so playback can start against a
-  // partially translated track — the overlay renders whatever is ready.
+  // partially translated track: the overlay renders whatever is ready.
   async function translateGroups(groups, onProgress) {
     for (let i = 0; i < groups.length; i += BATCH) {
       const slice = groups.slice(i, i + BATCH);
@@ -104,116 +98,27 @@
     }
   }
 
-  // ------------------------------------------------------------------- overlay
-
-  function buildUi(video) {
-    const host = video.parentElement || document.body;
-    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
-
-    const root = el('div', 'svt-lse-root');
-    const cues = el('div', 'svt-lse-cues');
-    const sv = el('div', 'svt-lse-sv');
-    const en = el('div', 'svt-lse-en');
-    const pill = el('button', 'svt-lse-pill');
-    pill.type = 'button';
-
-    cues.append(sv, en);
-    root.append(cues, pill);
-    host.append(root);
-
-    pill.addEventListener('click', () => {
-      if (state.onEnable) {
-        const enable = state.onEnable;
-        state.onEnable = null;
-        enable();
-        return;
-      }
-      setMode(MODES[(MODES.indexOf(state.mode) + 1) % MODES.length]);
-    });
-
-    // Scale the type to the player, so it stays right in both windowed and
-    // fullscreen playback.
-    const resize = new ResizeObserver(() => {
-      const size = Math.max(14, Math.min(44, host.clientHeight * 0.042));
-      root.style.setProperty('--svt-lse-size', `${size}px`);
-    });
-    resize.observe(host);
-
-    return { root, sv, en, pill, host, resize };
-  }
-
-  function el(tag, className) {
-    const node = document.createElement(tag);
-    node.className = className;
-    return node;
-  }
-
-  function setStatus(text) {
-    state.status = text;
-    if (state.ui) state.ui.pill.textContent = text || MODE_LABELS[state.mode];
-  }
-
-  function setMode(mode) {
-    state.mode = mode;
-    state.rendered.index = -1; // force a redraw
-    chrome.storage?.local.set({ mode }).catch(() => {});
-    setStatus('');
-  }
-
-  function paint() {
-    const { video, groups, ui } = state;
-    if (!video || !groups || !ui) return;
-
-    if (state.mode === 'off') {
-      if (state.rendered.mode !== 'off') {
-        ui.sv.textContent = '';
-        ui.en.textContent = '';
-        state.rendered = { index: -1, en: null, mode: 'off' };
-      }
-      return;
-    }
-
-    const index = window.SvtVtt.findAt(groups, video.currentTime, state.cursor);
-    if (index >= 0) state.cursor = index;
-
-    const group = index >= 0 ? groups[index] : null;
-    const en = group ? group.en : null;
-
-    // Redraw only when something actually changed — including the case where a
-    // cue is already on screen when its translation arrives.
-    if (index === state.rendered.index && en === state.rendered.en && state.mode === state.rendered.mode) return;
-    state.rendered = { index, en, mode: state.mode };
-
-    ui.sv.textContent = group && state.mode === 'both' ? group.text : '';
-    ui.en.textContent = group ? group.en || '' : '';
-  }
+  // ---------------------------------------------------------------- lifecycle
 
   function startLoop() {
     if (state.rafId) return;
     const tick = () => {
-      paint();
+      const { video, groups, overlay } = state;
+      if (video && groups && overlay) {
+        const index = window.SvtVtt.findAt(groups, video.currentTime, state.cursor);
+        if (index >= 0) state.cursor = index;
+        overlay.render(index >= 0 ? groups[index] : null);
+      }
       state.rafId = requestAnimationFrame(tick);
     };
     state.rafId = requestAnimationFrame(tick);
   }
 
-  // The player container is re-parented on fullscreen in some layouts; keep the
-  // overlay inside whatever element is actually fullscreen.
-  document.addEventListener('fullscreenchange', () => {
-    const fs = document.fullscreenElement;
-    if (fs && state.ui && !fs.contains(state.ui.root)) fs.append(state.ui.root);
-    else if (!fs && state.ui) state.ui.host.append(state.ui.root);
-  });
-
-  // ---------------------------------------------------------------- lifecycle
-
   function teardown() {
     if (state.rafId) cancelAnimationFrame(state.rafId);
-    state.ui?.resize.disconnect();
-    state.ui?.root.remove();
+    state.overlay?.destroy();
     Object.assign(state, {
-      svtId: null, groups: null, video: null, ui: null, rafId: null,
-      cursor: 0, rendered: { index: -1, en: null, mode: null }, onEnable: null,
+      svtId: null, groups: null, video: null, overlay: null, rafId: null, cursor: 0,
     });
   }
 
@@ -233,46 +138,48 @@
   }
 
   async function run(svtId) {
-    state.svtId = svtId;
-
     const [groups, video, stored] = await Promise.all([
       loadGroups(svtId),
       waitForVideo(),
-      chrome.storage?.local.get('mode').catch(() => ({})) ?? {},
+      chrome.storage.local.get('mode').catch(() => ({})),
     ]);
     if (state.svtId !== svtId) return; // navigated away while loading
 
     state.groups = groups;
     state.video = video;
-    state.mode = MODES.includes(stored.mode) ? stored.mode : 'both';
-    state.ui = buildUi(video);
+    state.overlay = window.SvtOverlay.create(video.parentElement || document.body, {
+      mode: stored.mode,
+      onModeChange: (mode) => chrome.storage.local.set({ mode }).catch(() => {}),
+    });
     startLoop();
 
     const availability = await backend.availability();
     if (availability === 'unsupported' || availability === 'unavailable') {
-      setStatus('sv→en unavailable');
+      state.overlay.setStatus('sv to en unavailable');
       return;
     }
 
     const translate = async () => {
       try {
-        setStatus('Preparing…');
-        // First run downloads the language pack; Chrome requires a user gesture
-        // for that, which is why 'downloadable' waits on a click below.
-        await backend.prepare((loaded) => setStatus(`Downloading ${Math.round(loaded * 100)}%`));
+        state.overlay.setStatus('Preparing');
+        // First run downloads the language pack, which Chrome gates behind a
+        // user gesture; that is why 'downloadable' waits for a click below.
+        await backend.prepare((loaded) =>
+          state.overlay.setStatus(`Downloading ${Math.round(loaded * 100)}%`)
+        );
         await translateGroups(groups, (done, total) => {
-          if (done < total) setStatus(`Translating ${done}/${total}`);
+          if (done < total) state.overlay.setStatus(`Translating ${done}/${total}`);
         });
-        setStatus('');
+        state.overlay.setStatus('');
       } catch (err) {
-        setStatus('Failed');
+        state.overlay.setStatus('Failed');
         console.error('[learn-sv]', err);
       }
     };
 
     if (availability === 'downloadable') {
-      setStatus('Click to enable EN');
-      state.onEnable = translate;
+      state.overlay.setStatus('Click to enable EN');
+      state.overlay.pendingAction = translate;
     } else {
       translate();
     }
@@ -289,11 +196,11 @@
     state.svtId = svtId;
     run(svtId).catch((err) => {
       console.warn('[learn-sv]', err.message);
-      if (state.ui) setStatus(err.message);
+      state.overlay?.setStatus(err.message);
     });
   }
 
-  // SVT Play is a SPA — history navigation swaps the programme without a reload.
+  // SVT Play is a SPA: history navigation swaps the programme without a reload.
   for (const method of ['pushState', 'replaceState']) {
     const original = history[method];
     history[method] = function (...args) {
@@ -303,6 +210,14 @@
     };
   }
   window.addEventListener('popstate', sync);
+
+  // Keep the overlay inside whatever element is actually fullscreen.
+  document.addEventListener('fullscreenchange', () => {
+    if (!state.overlay || !state.video) return;
+    const fs = document.fullscreenElement;
+    const host = fs || state.video.parentElement;
+    if (host && !host.contains(state.overlay.root)) host.append(state.overlay.root);
+  });
 
   sync();
 })();

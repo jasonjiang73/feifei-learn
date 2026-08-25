@@ -24,6 +24,7 @@
       ],
       "js": [
         "vtt.js",
+        "overlay.js",
         "content.js"
       ],
       "css": [
