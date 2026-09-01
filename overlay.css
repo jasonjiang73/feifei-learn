@@ -108,3 +108,71 @@
 .svt-lse-pill:focus-visible {
   opacity: 1;
 }
+
+/* ------------------------------------------------- per-word lookup ------- */
+
+/* The Swedish line is rendered one span per word so each can be hovered. The
+   spans are inline and unstyled by default, so the line reads exactly as it did
+   before the split. */
+.svt-lse-word {
+  border-radius: 0.15em;
+  transition: background-color 0.1s ease;
+  cursor: help;
+}
+
+.svt-lse-word:hover,
+.svt-lse-word-active {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Nested inside .svt-lse-cues, so moving the pointer from a word onto the popup
+   does not leave the cue block and dismiss it. Positioned by JS against the
+   hovered word. */
+.svt-lse-popup {
+  position: absolute;
+  transform: translateX(-50%);
+  z-index: 1;
+  min-width: 5em;
+  max-width: min(22em, 60vw);
+  padding: 0.5em 0.75em;
+  border-radius: 0.5em;
+  background: #14293d;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  text-align: center;
+  cursor: default;
+}
+
+.svt-lse-popup[hidden] {
+  display: none;
+}
+
+/* The pointer down to the word. */
+.svt-lse-popup::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 0 0 3px 0;
+  background: #14293d;
+}
+
+.svt-lse-popup-word {
+  font-size: calc(var(--svt-lse-size) * 0.62);
+  font-weight: 600;
+  color: #fff;
+}
+
+.svt-lse-popup-body {
+  margin-top: 0.15em;
+  font-size: calc(var(--svt-lse-size) * 0.56);
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.78);
+  line-height: 1.35;
+}
+
+.svt-lse-popup-body:empty {
+  display: none;
+}

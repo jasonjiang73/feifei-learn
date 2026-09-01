@@ -130,6 +130,10 @@
       unwrap(await chrome.runtime.sendMessage({ type: 'prepare' }));
     },
 
+    get ready() {
+      return this.kind === 'worker' ? true : Boolean(this.translator);
+    },
+
     async translate(texts) {
       if (this.kind === 'local') {
         return Promise.all(texts.map((text) => this.translator.translate(text)));
@@ -188,6 +192,49 @@
     }
   }
 
+  // --------------------------------------------------------------- lookup
+
+  const wordCache = new Map();
+
+  // Phase one deliberately ships no dictionary: a hovered word goes through the
+  // same on-device translator as the subtitles. Out of context that yields a
+  // rough gloss rather than a real entry with lemma and inflections, which is
+  // the trade for adding no data, no licence obligations and no package weight.
+  async function lookupWord(word) {
+    const key = word.toLowerCase();
+    if (wordCache.has(key)) return wordCache.get(key);
+    if (!backend.ready) return null;
+
+    const [translated] = await backend.translate([word]);
+    // A word the model leaves untouched tells the reader nothing.
+    const result = translated && translated.toLowerCase() !== key ? translated : null;
+    wordCache.set(key, result);
+    return result;
+  }
+
+  // Hovering pauses, because otherwise the cue advances out from under the
+  // popup while it is being read. Only ever resume playback this paused: if the
+  // viewer had already stopped the video, leave it stopped.
+  let pausedByHover = false;
+
+  function onHoverChange(word) {
+    const video = state.video;
+    if (!video) return;
+
+    if (word) {
+      if (!video.paused) {
+        video.pause();
+        pausedByHover = true;
+      }
+      return;
+    }
+
+    if (pausedByHover) {
+      pausedByHover = false;
+      if (video.paused) video.play().catch(() => {});
+    }
+  }
+
   // -------------------------------------------------------------------- status
 
   function setStatus(text) {
@@ -241,6 +288,7 @@
   }
 
   function teardown() {
+    pausedByHover = false;
     if (state.rafId) cancelAnimationFrame(state.rafId);
     state.overlay?.destroy();
     Object.assign(state, {
@@ -304,6 +352,8 @@
         state.settings.mode = mode;
         chrome.storage.local.set({ mode }).catch(() => {});
       },
+      lookupWord,
+      onHoverChange,
       onPositionChange: (position) => {
         state.settings.position = position;
         chrome.storage.local.set({ position }).catch(() => {});

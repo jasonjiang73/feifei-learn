@@ -1,7 +1,13 @@
-// Subtitle overlay: DOM, styling hooks, the mode pill, and drag-to-reposition.
+// Subtitle overlay: DOM, styling hooks, the mode pill, drag-to-reposition, and
+// per-word lookup on hover.
 //
 // Kept free of chrome.* APIs and of any SVT specifics so that test/harness.html
-// can drive the real rendering path without the extension or the site.
+// can drive the real rendering path without the extension or the site. It does
+// use SvtVtt.tokenize, which the manifest and the harness both load first.
+//
+// Word lookup is injected: the caller supplies lookupWord() to resolve a word
+// and onHoverChange() to react to hovering, which is how the extension pauses
+// playback without this file knowing a video exists.
 'use strict';
 
 (() => {
@@ -41,7 +47,15 @@
     pill.type = 'button';
     pill.title = 'Click to switch subtitle language. Drag the subtitles to move them.';
 
-    cues.append(sv, en);
+    // Inside the cue block rather than the root, so moving the pointer onto the
+    // popup does not leave .svt-lse-cues and dismiss the thing being read.
+    const popup = el('div', 'svt-lse-popup');
+    const popupWord = el('div', 'svt-lse-popup-word');
+    const popupBody = el('div', 'svt-lse-popup-body');
+    popup.append(popupWord, popupBody);
+    popup.hidden = true;
+
+    cues.append(sv, en, popup);
     root.append(cues, pill);
     host.append(root);
 
@@ -105,7 +119,9 @@
         lastKey = key;
 
         const visible = cue && mode !== 'off';
-        sv.textContent = visible && mode === 'both' ? cue.text : '';
+        // Only Swedish is split into words: it is the line being learned from,
+        // and making the translation hoverable too would just add noise.
+        renderWords(visible && mode === 'both' ? cue.text : '');
         en.textContent = visible ? cue.en || '' : '';
       },
 
@@ -126,12 +142,107 @@
       options.onModeChange?.(mode);
     });
 
+    // --------------------------------------------------------- word lookup
+
+    let activeWord = null;
+    // Bumped on every focus and blur, so a slow lookup that resolves after the
+    // pointer has moved on cannot overwrite the popup for a later word.
+    let lookupToken = 0;
+
+    function renderWords(text) {
+      blurWord(); // whatever was hovered belongs to the cue being replaced
+      sv.textContent = '';
+      if (!text) return;
+
+      const tokenize = window.SvtVtt && window.SvtVtt.tokenize;
+      if (!tokenize) {
+        sv.textContent = text;
+        return;
+      }
+
+      for (const token of tokenize(text)) {
+        if (!token.word) {
+          sv.append(token.text);
+          continue;
+        }
+        const span = el('span', 'svt-lse-word');
+        span.textContent = token.text;
+        sv.append(span);
+      }
+    }
+
+    function positionPopup(span) {
+      const spanBox = span.getBoundingClientRect();
+      const cuesBox = cues.getBoundingClientRect();
+      popup.style.left = `${spanBox.left - cuesBox.left + spanBox.width / 2}px`;
+      popup.style.bottom = `${cuesBox.bottom - spanBox.top + 10}px`;
+    }
+
+    async function focusWord(span) {
+      if (span === activeWord) return;
+      blurWord();
+
+      activeWord = span;
+      span.classList.add('svt-lse-word-active');
+
+      const word = span.textContent;
+      popupWord.textContent = word;
+      popupBody.textContent = '…';
+      popup.hidden = false;
+      positionPopup(span);
+
+      // The caller pauses playback here. Without that the cue advances out from
+      // under the popup while it is still being read.
+      options.onHoverChange?.(word);
+
+      if (!options.lookupWord) {
+        popupBody.textContent = '';
+        return;
+      }
+
+      const token = ++lookupToken;
+      let result = null;
+      try {
+        result = await options.lookupWord(word);
+      } catch (err) {
+        result = null;
+      }
+      if (token !== lookupToken || span !== activeWord) return;
+      popupBody.textContent = result || 'no translation';
+    }
+
+    function blurWord() {
+      lookupToken++;
+      if (!activeWord) return;
+      activeWord.classList.remove('svt-lse-word-active');
+      activeWord = null;
+      popup.hidden = true;
+      options.onHoverChange?.(null);
+    }
+
+    // Delegated, because the spans are rebuilt on every cue. mouseover rather
+    // than mouseenter so it bubbles from the individual words.
+    cues.addEventListener('mouseover', (event) => {
+      if (drag) return;
+      const span = event.target.closest && event.target.closest('.svt-lse-word');
+      if (span) focusWord(span);
+    });
+
+    // Only fires when the pointer leaves the cue block entirely. Moving from a
+    // word onto the popup stays inside it, which is the point of nesting it here.
+    cues.addEventListener('mouseleave', blurWord);
+
+    // The popup sits inside the drag target, so a press on it would otherwise
+    // start dragging the subtitles.
+    popup.addEventListener('pointerdown', (event) => event.stopPropagation());
+
     // ------------------------------------------------------------- dragging
 
     cues.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
       const box = host.getBoundingClientRect();
       if (!box.width || !box.height) return;
+      blurWord();
 
       drag = {
         pointerId: event.pointerId,

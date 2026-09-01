@@ -208,6 +208,14 @@ const checks = [
       return seen.size === groups.length;
     })(),
     'nothing is left untranslated behind the playhead'],
+  ['tokenizing a cue reproduces it exactly',
+    ['Han... Han har kniv!', '- Ska du sova har? -Ja.', 'Det ar e-post till Annas mamma.', 'Vad?!']
+      .every((t) => SvtVtt.tokenize(t).map((x) => x.text).join('') === t),
+    'splitting into words must not shift the line by so much as a space'],
+  ['punctuation stays outside the hoverable words',
+    JSON.stringify(SvtVtt.tokenize('Han... Han har kniv!').filter((t) => t.word).map((t) => t.text))
+      === JSON.stringify(['Han', 'Han', 'har', 'kniv']),
+    'dots and the exclamation mark are not part of any word'],
 ];
 
 document.getElementById('assertions').innerHTML = checks
@@ -226,11 +234,23 @@ let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch (err) { saved = {}; }
 const persist = () => localStorage.setItem(STORE, JSON.stringify(saved));
 
+// Hovering a word pauses the clock the same way the extension pauses the video,
+// and resumes only what it paused itself.
+let pausedByHover = false;
+
 const overlay = SvtOverlay.create(player, {
   mode: saved.mode,
   position: saved.position,
   onModeChange: (mode) => { saved.mode = mode; persist(); },
   onPositionChange: (position) => { saved.position = position; persist(); },
+  lookupWord: (word) => lookupWord(word),
+  onHoverChange: (word) => {
+    if (word) {
+      if (playing) { playing = false; playBtn.textContent = 'Play'; pausedByHover = true; }
+      return;
+    }
+    if (pausedByHover) { pausedByHover = false; playing = true; playBtn.textContent = 'Pause'; }
+  },
 });
 
 document.getElementById('reset').onclick = () => {
@@ -271,6 +291,32 @@ playBtn.onclick = () => {
   playBtn.textContent = playing ? 'Pause' : 'Play';
 };
 scrub.oninput = () => { time = Number(scrub.value); };
+
+// -------------------------------------------------------------- word lookup
+
+const wordCache = new Map();
+let wordTranslator = null;
+
+async function lookupWord(word) {
+  const key = word.toLowerCase();
+  if (wordCache.has(key)) return wordCache.get(key);
+
+  let result;
+  if (availability === 'available' || availability === 'downloaded') {
+    try {
+      wordTranslator = wordTranslator || await Translator.create(PAIR);
+      const out = await wordTranslator.translate(word);
+      result = out && out.toLowerCase() !== key ? out : null;
+    } catch (err) {
+      result = `(lookup failed: ${err.name})`;
+    }
+  } else {
+    result = '(stub gloss for ' + word + ')';
+  }
+
+  wordCache.set(key, result);
+  return result;
+}
 
 // ---------------------------------------------------------------- translator
 

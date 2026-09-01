@@ -123,5 +123,30 @@
     return batch;
   }
 
-  window.SvtVtt = { parse, group, findAt, indexAtOrAfter, nextBatch };
+  // A word is a run of letters, optionally carrying interior hyphens or
+  // apostrophes (e-post, Annas, dan's). It must both start and end on a letter,
+  // so a trailing dash in "Han -" stays punctuation rather than joining the word.
+  const WORD = /[\p{L}\p{M}](?:[\p{L}\p{M}'’-]*[\p{L}\p{M}])?/gu;
+
+  // Split a cue into words and the punctuation and spacing between them, so the
+  // words can be made individually hoverable. Concatenating every token's text
+  // reproduces the input exactly; the rendered line must not shift by so much
+  // as a space.
+  function tokenize(text) {
+    const tokens = [];
+    let last = 0;
+
+    for (const match of text.matchAll(WORD)) {
+      if (match.index > last) {
+        tokens.push({ text: text.slice(last, match.index), word: false });
+      }
+      tokens.push({ text: match[0], word: true });
+      last = match.index + match[0].length;
+    }
+
+    if (last < text.length) tokens.push({ text: text.slice(last), word: false });
+    return tokens;
+  }
+
+  window.SvtVtt = { parse, group, findAt, indexAtOrAfter, nextBatch, tokenize };
 })();
