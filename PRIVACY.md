@@ -2,7 +2,7 @@
 
 **FeiFei Learn — SVT Play Swedish & English Subtitles**
 
-Last updated: 2026-08-25
+Last updated: 2026-12-21
 
 ## Short version
 
@@ -51,5 +51,5 @@ same address, with the date above updated.
 
 ## Contact
 
-Questions or problems: open an issue at
-<https://github.com/jasonjiang73/learn-sv-plugin/issues>
+Questions or problems: use the developer contact address listed on the
+extension's Chrome Web Store page.
