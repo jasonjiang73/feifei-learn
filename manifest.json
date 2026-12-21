@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "FeiFei Learn — SVT Play Swedish & English Subtitles",
-  "version": "1.0.3",
-  "description": "Bilingual Swedish and English subtitles on SVT Play, translated on your device. Learn Swedish while you watch. No account needed.",
+  "version": "1.0.4",
+  "description": "Swedish and English subtitles together on SVT Play. Hover a word to see what it means. Translated on your device, no account.",
   "minimum_chrome_version": "138",
   "icons": {
     "16": "icons/icon16.png",

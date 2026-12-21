@@ -20,7 +20,7 @@ item's own page and is fully searchable either way.
 Taken from `manifest.json`, which is what the store uses:
 
 ```
-Bilingual Swedish and English subtitles on SVT Play, translated on your device. Learn Swedish while you watch. No account needed.
+Swedish and English subtitles together on SVT Play. Hover a word to see what it means. Translated on your device, no account.
 ```
 
 ## Category
@@ -57,10 +57,16 @@ Swedish subtitle track and translates it in the background, starting from
 wherever you are in the video. Subtitles appear in sync with playback, with no
 per-line delay while you watch.
 
+Hover a word in the Swedish line and the video pauses while a small card shows
+what the word means. Move away and it resumes, unless you had paused it
+yourself.
+
 
 FEATURES
 
 - Swedish and English shown together, English only, or off
+- Hover any Swedish word to see what it means. Playback pauses while you read
+  and picks up again when you move away, so a line does not disappear mid-word
 - Translation starts from your current position, so jumping into the middle of
   a programme does not mean waiting for the beginning to translate
 - Drag the subtitles anywhere in the player; double-click to reset
