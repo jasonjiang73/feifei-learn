@@ -44,19 +44,31 @@ tuned — see the comment in `vtt.js` for the trade-off curve.
 
 ## Install
 
-Requires **Chrome 138+** on desktop.
+Requires **Chrome 138+** on desktop, and SVT Play content that plays where you
+are: most of it is restricted to Sweden.
 
-1. `chrome://extensions` → enable **Developer mode**
-2. **Load unpacked** → select this folder
-3. Open any programme on svtplay.se
+Until the extension is on the Chrome Web Store, install it by hand:
 
-The first run downloads the sv→en language pack. Chrome requires a user gesture
-for that, so the pill in the player's top-right will read **"Click to enable EN"**
-— click it once. After that it is automatic.
+1. Download the repository: **Code → Download ZIP** on the GitHub page, then
+   unzip it. Keep the folder somewhere permanent — Chrome loads the extension
+   from wherever it sits, so deleting the folder uninstalls it.
+2. Go to `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and pick the unzipped folder, the one containing
+   `manifest.json`.
+4. Open any programme on svtplay.se and press play.
+
+A pill appears in the bottom-right of the player. On the first run it reads
+**"Click to enable EN"**: click it once to let Chrome download the Swedish to
+English language pack. After that it is automatic.
+
+Chrome shows a "Disable developer mode extensions" warning on startup while an
+unpacked extension is loaded, and unpacked extensions do not update themselves.
+Both go away once it is installed from the Chrome Web Store.
+
 
 ## Controls
 
-Click the pill in the top-right of the player to cycle:
+Click the pill in the bottom-right of the player to cycle:
 
 | Mode | Shows |
 |---|---|
